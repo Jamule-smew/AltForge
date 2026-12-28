@@ -376,7 +376,7 @@ assert(altsign_application.include?('isKindOfClass:[NSNumber class]'), "untruste
 
 workflow = read(root, ".github/workflows/release.yml")
 workflow_names = Dir.children(File.join(root, ".github/workflows")).select { |name| name.end_with?(".yml", ".yaml") }.sort
-assert(workflow_names == ["release.yml", "website.yml"], "only the release and bounded website workflows may be enabled")
+assert(workflow_names == ["release.yml", "website.yml", "windows.yml"], "only the release, bounded website, and windows workflows may be enabled")
 assert(workflow.include?("tags:\n      - \"v*\""), "release workflow must remain tag-only")
 assert(!workflow.match?(/^\s*pull_request:/), "release workflow must not run for pull requests")
 assert(!workflow.match?(/^\s*branches:/), "release workflow must not run for branch pushes")
