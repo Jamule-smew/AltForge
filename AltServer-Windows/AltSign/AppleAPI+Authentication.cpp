@@ -984,27 +984,73 @@ pplx::task<plist_t> AppleAPI::SendAuthenticationRequest(std::map<std::string, pl
 			{
 				return response.content_ready();
 			})
-		.then([=](http_response response)
+				.then([=](http_response response)
 			{
-				odslog("Received auth response status code: " << response.status_code());
+				auto status = response.status_code();
+				odslog("Received auth response status code: " << status);
+				if (status != web::http::status_codes::OK)
+				{
+					odslog("ERROR: Non-200 auth response.");
+					throw APIError(APIErrorCode::InvalidResponse);
+				}
 				return response.extract_vector();
 			})
-				.then([=](std::vector<unsigned char> compressedData)
+						.then([=](std::vector<unsigned char> compressedData)
+			{
+				std::vector<uint8_t> decompressedData;
+
+				if (compressedData.size() > 2 && compressedData[0] == '<')
+				{
+					// Unkomprimiertes XML
+					decompressedData = compressedData;
+				}
+				else if (compressedData.size() > 2 && compressedData[0] == 0x1F && compressedData[1] == 0x8B)
+				{
+					// gzip-komprimiert
+					if (!decompress((const uint8_t*)compressedData.data(), (size_t)compressedData.size(), decompressedData))
 					{
-						std::vector<uint8_t> decompressedData = compressedData;
+						odslog("ERROR: Failed to decompress auth response.");
+						throw APIError(APIErrorCode::InvalidResponse);
+					}
+				}
+				else
+				{
+					// Unbekanntes Format – loggen
+					std::stringstream hex;
+					for (size_t i = 0; i < compressedData.size() && i < 32; i++)
+					{
+						hex << std::hex << (int)compressedData[i] << " ";
+					}
+					odslog("ERROR: Unknown auth response format. Size=" << compressedData.size() << " First bytes: " << hex.str());
+					throw APIError(APIErrorCode::InvalidResponse);
+				}
 
-						std::string decompressedXML = std::string(decompressedData.begin(), decompressedData.end());
+				// Optional: Binary plist abfangen (bplist00)
+				if (decompressedData.size() > 8 && memcmp(decompressedData.data(), "bplist00", 8) == 0)
+				{
+					plist_t plist = nullptr;
+					plist_from_bin((const char*)decompressedData.data(), (int)decompressedData.size(), &plist);
+					if (plist == nullptr)
+					{
+						odslog("ERROR: plist_from_bin failed.");
+						throw APIError(APIErrorCode::InvalidResponse);
+					}
+					return plist;
+				}
 
-						plist_t plist = nullptr;
-						plist_from_xml(decompressedXML.c_str(), (int)decompressedXML.size(), &plist);
+				std::string decompressedXML = std::string(decompressedData.begin(), decompressedData.end());
 
-						if (plist == nullptr)
-						{
-							throw APIError(APIErrorCode::InvalidResponse);
-						}
+				plist_t plist = nullptr;
+				plist_from_xml(decompressedXML.c_str(), (int)decompressedXML.size(), &plist);
 
-						return plist;
-					})
+				if (plist == nullptr)
+				{
+					odslog("ERROR: plist_from_xml failed. XML=" << decompressedXML.substr(0, 300));
+					throw APIError(APIErrorCode::InvalidResponse);
+				}
+
+				return plist;
+			})
 		.then([=](plist_t plist)
           {
 				auto dictionary = plist_dict_get_item(plist, "Response");
