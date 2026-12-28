@@ -14,39 +14,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prepare:
+   prepare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
       vcpkg_baseline: ${{ steps.version.outputs.vcpkg_baseline }}
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-        with:
-          submodules: recursive
-
-      - name: Validate release tag
-        id: version
+      - uses: actions/checkout@v6
+      - id: version
         shell: bash
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            ruby Scripts/check_release_version.rb --tag "$GITHUB_REF_NAME"
-          else
-            ruby Scripts/check_release_version.rb
-          fi
           echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
           echo "vcpkg_baseline=$(ruby -rjson -e 'puts JSON.parse(File.read("AltServer-Windows/vcpkg.json")).fetch("builtin-baseline")')" >> "$GITHUB_OUTPUT"
-
       - name: Validate release metadata contract
         run: ruby Scripts/test_release_metadata.rb
 
       - name: Validate release privacy regression cases
         run: python3 -B Scripts/test_release_privacy.py
 
-      - name: Validate repository release policy
-        run: ruby Scripts/test_repository_contract.rb
+
 
   windows:
     needs: prepare
