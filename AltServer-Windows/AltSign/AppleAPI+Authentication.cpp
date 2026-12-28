@@ -1016,21 +1016,48 @@ pplx::task<plist_t> AppleAPI::SendAuthenticationRequest(std::map<std::string, pl
 				return response.extract_vector();
 			})
 				.then([=](std::vector<unsigned char> compressedData)
-					{
-						std::vector<uint8_t> decompressedData = compressedData;
+    {
+        std::vector<uint8_t> decompressedData;
 
-						std::string decompressedXML = std::string(decompressedData.begin(), decompressedData.end());
+        if (compressedData.size() > 2 && compressedData[0] == '<' && compressedData[1] == '?')
+        {
+            // Unkomprimiertes XML
+            decompressedData = compressedData;
+        }
+        else if (compressedData.size() > 2 && compressedData[0] == 0x1F && compressedData[1] == 0x8B)
+        {
+            // gzip-komprimiert
+            if (!decompress((const uint8_t*)compressedData.data(), (size_t)compressedData.size(), decompressedData))
+            {
+                odslog("ERROR: Failed to decompress auth response.");
+                throw APIError(APIErrorCode::InvalidResponse);
+            }
+        }
+        else
+        {
+            // Unbekanntes Format – loggen, um zu sehen, was Apple wirklich schickt
+            std::stringstream hex;
+            for (size_t i = 0; i < compressedData.size() && i < 32; i++)
+            {
+                hex << std::hex << (int)compressedData[i] << " ";
+            }
+            odslog("ERROR: Unknown auth response format. First bytes: " << hex.str());
+            throw APIError(APIErrorCode::InvalidResponse);
+        }
 
-						plist_t plist = nullptr;
-						plist_from_xml(decompressedXML.c_str(), (int)decompressedXML.size(), &plist);
+        std::string decompressedXML = std::string(decompressedData.begin(), decompressedData.end());
 
-						if (plist == nullptr)
-						{
-							throw APIError(APIErrorCode::InvalidResponse);
-						}
+        plist_t plist = nullptr;
+        plist_from_xml(decompressedXML.c_str(), (int)decompressedXML.size(), &plist);
 
-						return plist;
-					})
+        if (plist == nullptr)
+        {
+            odslog("ERROR: plist_from_xml failed. XML: " << decompressedXML.substr(0, 200));
+            throw APIError(APIErrorCode::InvalidResponse);
+        }
+
+        return plist;
+    })
 		.then([=](plist_t plist)
           {
 				auto dictionary = plist_dict_get_item(plist, "Response");
