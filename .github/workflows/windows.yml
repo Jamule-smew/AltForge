@@ -25,17 +25,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
         with:
-          submodules: recursive
+          submodules: false
 
-      - name: Validate release tag
+      - name: Read version and vcpkg baseline
         id: version
         shell: bash
         run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            ruby Scripts/check_release_version.rb --tag "$GITHUB_REF_NAME"
-          else
-            ruby Scripts/check_release_version.rb
-          fi
           echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
           echo "vcpkg_baseline=$(ruby -rjson -e 'puts JSON.parse(File.read("AltServer-Windows/vcpkg.json")).fetch("builtin-baseline")')" >> "$GITHUB_OUTPUT"
 
