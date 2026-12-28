@@ -1,2 +1,91 @@
-Workflow dispatch unavailable
-Workflow does not exist or does not have a workflow_dispatch trigger in this branch.
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      vcpkg_baseline: ${{ steps.version.outputs.vcpkg_baseline }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Validate release tag
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            ruby Scripts/check_release_version.rb --tag "$GITHUB_REF_NAME"
+          else
+            ruby Scripts/check_release_version.rb
+          fi
+          echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+          echo "vcpkg_baseline=$(ruby -rjson -e 'puts JSON.parse(File.read("AltServer-Windows/vcpkg.json")).fetch("builtin-baseline")')" >> "$GITHUB_OUTPUT"
+
+      - name: Validate release metadata contract
+        run: ruby Scripts/test_release_metadata.rb
+
+      - name: Validate release privacy regression cases
+        run: python3 -B Scripts/test_release_privacy.py
+
+      - name: Validate repository release policy
+        run: ruby Scripts/test_repository_contract.rb
+
+  windows:
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          submodules: false
+
+      - name: Check out pinned vcpkg
+        uses: actions/checkout@v6
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ needs.prepare.outputs.vcpkg_baseline }}
+          path: .vcpkg
+
+      - name: Bootstrap vcpkg
+        shell: pwsh
+        env:
+          VCPKG_DISABLE_METRICS: "1"
+        run: ./.vcpkg/bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Build and package Windows AltServer
+        shell: pwsh
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}\.vcpkg
+          VCPKG_DISABLE_METRICS: "1"
+        run: >-
+          ./AltServer-Windows/Scripts/build-release.ps1
+          -OutputDirectory "$env:RUNNER_TEMP/Artifacts"
+          -Version "${{ needs.prepare.outputs.version }}"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: ${{ runner.temp }}/Artifacts/AltForge-AltServer-Windows.zip
+          if-no-files-found: error
+          retention-days: 3
