@@ -233,32 +233,45 @@ pplx::task<std::pair<std::shared_ptr<Account>, std::shared_ptr<AppleAPISession>>
 	auto adsidValue = std::make_shared<std::string>("");
 	auto sessionValue = std::make_shared<AppleAPISession>();
 
-	time_t time;
-	struct tm* tm;
-	char dateString[64];
+	auto makeClientDictionary = [anisetteData]() -> plist_t {
+		time_t time = anisetteData->date().tv_sec;
+		struct tm* tm = localtime(&time);
+		char dateString[64];
+		strftime(dateString, sizeof dateString, "%FT%T%z", tm);
 
-	time = anisetteData->date().tv_sec;
-	tm = localtime(&time);
+		std::string serialNumber = anisetteData->deviceSerialNumber();
+		size_t first = serialNumber.find_first_not_of(" \t\r\n");
+		if (first == std::string::npos) {
+			serialNumber.clear();
+		} else {
+			size_t last = serialNumber.find_last_not_of(" \t\r\n");
+			serialNumber = serialNumber.substr(first, last - first + 1);
+		}
+		if (serialNumber.empty() || serialNumber == "0") {
+			serialNumber = "C02000000000";
+		}
 
-	strftime(dateString, sizeof dateString, "%FT%T%z", tm);
-
-	std::map<std::string, plist_t> clientDictionary = {
-		{ "bootstrap", plist_new_bool(true) },
-		{ "icscrec", plist_new_bool(true) },
-		{ "loc", plist_new_string(anisetteData->locale().c_str()) },
-		{ "pbe", plist_new_bool(false) },
-		{ "prkgen", plist_new_bool(true) },
-		{ "svct", plist_new_string("iCloud") },
-		{ "X-Apple-I-Client-Time", plist_new_string(dateString) },
-		{ "X-Apple-Locale", plist_new_string(anisetteData->locale().c_str()) },
-		{ "X-Apple-I-TimeZone", plist_new_string(anisetteData->timeZone().c_str()) },
-		{ "X-Apple-I-MD", plist_new_string(anisetteData->oneTimePassword().c_str()) },
-		{ "X-Apple-I-MD-LU", plist_new_string(anisetteData->localUserID().c_str()) },
-		{ "X-Apple-I-MD-M", plist_new_string(anisetteData->machineID().c_str()) },
-		{ "X-Apple-I-MD-RINFO", plist_new_uint(anisetteData->routingInfo()) },
-		{ "X-Mme-Device-Id", plist_new_string(anisetteData->deviceUniqueIdentifier().c_str()) },
-		{ "X-Apple-I-SRL-NO", plist_new_string(anisetteData->deviceSerialNumber().c_str()) }
+		auto cpd = plist_new_dict();
+		plist_dict_set_item(cpd, "bootstrap", plist_new_bool(true));
+		plist_dict_set_item(cpd, "capp", plist_new_string("Xcode"));
+		plist_dict_set_item(cpd, "icscrec", plist_new_bool(true));
+		plist_dict_set_item(cpd, "loc", plist_new_string(anisetteData->locale().c_str()));
+		plist_dict_set_item(cpd, "pbe", plist_new_bool(false));
+		plist_dict_set_item(cpd, "prkgen", plist_new_bool(true));
+		plist_dict_set_item(cpd, "svct", plist_new_string("iCloud"));
+		plist_dict_set_item(cpd, "X-Apple-I-Client-Time", plist_new_string(dateString));
+		plist_dict_set_item(cpd, "X-Apple-Locale", plist_new_string(anisetteData->locale().c_str()));
+		plist_dict_set_item(cpd, "X-Apple-I-TimeZone", plist_new_string(anisetteData->timeZone().c_str()));
+		plist_dict_set_item(cpd, "X-Apple-I-MD", plist_new_string(anisetteData->oneTimePassword().c_str()));
+		plist_dict_set_item(cpd, "X-Apple-I-MD-LU", plist_new_string(anisetteData->localUserID().c_str()));
+		plist_dict_set_item(cpd, "X-Apple-I-MD-M", plist_new_string(anisetteData->machineID().c_str()));
+		plist_dict_set_item(cpd, "X-Apple-I-MD-RINFO", plist_new_uint(anisetteData->routingInfo()));
+		plist_dict_set_item(cpd, "X-Mme-Device-Id", plist_new_string(anisetteData->deviceUniqueIdentifier().c_str()));
+		plist_dict_set_item(cpd, "X-Apple-I-SRL-NO", plist_new_string(serialNumber.c_str()));
+		return cpd;
 	};
+
+	auto cpd = makeClientDictionary();
 
 	/* Begin SRP-6a negotiation. */
 	auto srpContext = std::make_shared<AppleSRP>();
@@ -281,12 +294,6 @@ pplx::task<std::pair<std::shared_ptr<Account>, std::shared_ptr<AppleAPISession>>
 	for (auto value : ps)
 	{
 		plist_array_append_item(psPlist, plist_new_string(value.c_str()));
-	}
-
-	auto cpd = plist_new_dict();
-	for (auto pair : clientDictionary)
-	{
-		plist_dict_set_item(cpd, pair.first.c_str(), pair.second);
 	}
 
 	std::map<std::string, plist_t> parameters = {
@@ -357,38 +364,8 @@ pplx::task<std::pair<std::shared_ptr<Account>, std::shared_ptr<AppleAPISession>>
 			throw APIError(APIErrorCode::AuthenticationHandshakeFailed);
 		}
 
-		time_t time;
-		struct tm* tm;
-		char dateString[64];
+		auto cpd = makeClientDictionary();
 
-		time = anisetteData->date().tv_sec;
-		tm = localtime(&time);
-
-		strftime(dateString, sizeof dateString, "%FT%T%z", tm);
-
-		std::map<std::string, plist_t> clientDictionary = {
-		{ "bootstrap", plist_new_bool(true) },
-		{ "icscrec", plist_new_bool(true) },
-		{ "loc", plist_new_string(anisetteData->locale().c_str()) },
-		{ "pbe", plist_new_bool(false) },
-		{ "prkgen", plist_new_bool(true) },
-		{ "svct", plist_new_string("iCloud") },
-		{ "X-Apple-I-Client-Time", plist_new_string(dateString) },
-		{ "X-Apple-Locale", plist_new_string(anisetteData->locale().c_str()) },
-		{ "X-Apple-I-TimeZone", plist_new_string(anisetteData->timeZone().c_str()) },
-		{ "X-Apple-I-MD", plist_new_string(anisetteData->oneTimePassword().c_str()) },
-		{ "X-Apple-I-MD-LU", plist_new_string(anisetteData->localUserID().c_str()) },
-		{ "X-Apple-I-MD-M", plist_new_string(anisetteData->machineID().c_str()) },
-		{ "X-Apple-I-MD-RINFO", plist_new_uint(anisetteData->routingInfo()) },
-		{ "X-Mme-Device-Id", plist_new_string(anisetteData->deviceUniqueIdentifier().c_str()) },
-		{ "X-Apple-I-SRL-NO", plist_new_string(anisetteData->deviceSerialNumber().c_str()) }
-		};
-
-		auto cpd = plist_new_dict();
-		for (auto pair : clientDictionary)
-		{
-			plist_dict_set_item(cpd, pair.first.c_str(), pair.second);
-		}
 
 		std::map<std::string, plist_t> parameters = {
 			{ "c", plist_new_string(c) },
@@ -596,38 +573,8 @@ pplx::task<std::pair<std::shared_ptr<Account>, std::shared_ptr<AppleAPISession>>
 
 					auto checksum = ALTCreateAppTokensChecksum(sk, adsid, { "com.apple.gs.xcode.auth" });
 
-					time_t time;
-					struct tm* tm;
-					char dateString[64];
+					auto cpd = makeClientDictionary();
 
-					time = anisetteData->date().tv_sec;
-					tm = localtime(&time);
-
-					strftime(dateString, sizeof dateString, "%FT%T%z", tm);
-
-					std::map<std::string, plist_t> clientDictionary = {
-					{ "bootstrap", plist_new_bool(true) },
-					{ "icscrec", plist_new_bool(true) },
-					{ "loc", plist_new_string(anisetteData->locale().c_str()) },
-					{ "pbe", plist_new_bool(false) },
-					{ "prkgen", plist_new_bool(true) },
-					{ "svct", plist_new_string("iCloud") },
-					{ "X-Apple-I-Client-Time", plist_new_string(dateString) },
-					{ "X-Apple-Locale", plist_new_string(anisetteData->locale().c_str()) },
-					{ "X-Apple-I-TimeZone", plist_new_string(anisetteData->timeZone().c_str()) },
-					{ "X-Apple-I-MD", plist_new_string(anisetteData->oneTimePassword().c_str()) },
-					{ "X-Apple-I-MD-LU", plist_new_string(anisetteData->localUserID().c_str()) },
-					{ "X-Apple-I-MD-M", plist_new_string(anisetteData->machineID().c_str()) },
-					{ "X-Apple-I-MD-RINFO", plist_new_uint(anisetteData->routingInfo()) },
-					{ "X-Mme-Device-Id", plist_new_string(anisetteData->deviceUniqueIdentifier().c_str()) },
-					{ "X-Apple-I-SRL-NO", plist_new_string(anisetteData->deviceSerialNumber().c_str()) }
-					};
-
-					auto cpd = plist_new_dict();
-					for (auto pair : clientDictionary)
-					{
-						plist_dict_set_item(cpd, pair.first.c_str(), pair.second);
-					}
 
 					std::map<std::string, plist_t> parameters = {
 						{ "u", plist_new_string(adsid) },
@@ -981,13 +928,40 @@ pplx::task<plist_t> AppleAPI::SendAuthenticationRequest(std::map<std::string, pl
 	char* plistXML = nullptr;
 	uint32_t length = 0;
 	plist_to_xml(plist, &plistXML, &length);
+	std::string clientInfo = anisetteData->deviceDescription();
+	size_t pos = 0;
+	while ((pos = clientInfo.find("<macOS;", pos)) != std::string::npos) {
+	    clientInfo.replace(pos, 7, "<Mac OS X;");
+	    pos += 10;
+	}
+	
+		std::string serialNumber = anisetteData->deviceSerialNumber();
+	size_t first = serialNumber.find_first_not_of(" \t\r\n");
+	if (first == std::string::npos) {
+		serialNumber.clear();
+	} else {
+		size_t last = serialNumber.find_last_not_of(" \t\r\n");
+		serialNumber = serialNumber.substr(first, last - first + 1);
+	}
+
+	if (serialNumber.empty() || serialNumber == "0") {
+		serialNumber = "C02000000000";
+	}
+
 
 	std::map<utility::string_t, utility::string_t> headers = {
-		{L"Content-Type", L"text/x-xml-plist"},
-		{L"X-Mme-Client-Info", WideStringFromString(anisetteData->deviceDescription())},
-		{L"Accept", L"*/*"},
-		{L"User-Agent", L"akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"}
-	};
+    {L"Content-Type", L"text/x-xml-plist"},
+    {L"X-Mme-Client-Info", WideStringFromString(clientInfo)},
+    {L"Accept", L"*/*"},
+    {L"User-Agent", L"AuthKit/1 (Macintosh; OS X 26.6) (com.apple.dt.Xcode/26.0)"},
+    {L"X-Apple-Client-App-Name", L"Xcode"},
+    {L"X-Apple-I-Client-Bundle-Id", L"com.apple.dt.Xcode"},
+    {L"X-Apple-App-Info", L"com.apple.gs.xcode.auth"},
+    {L"X-Apple-I-SRL-NO", WideStringFromString(serialNumber)},
+    {L"X-Xcode-Version", L"26.2"},
+    {L"Connection", L"close"}
+};
+
 
 	uri_builder builder(U("/grandslam/GsService2"));
 
@@ -1010,54 +984,73 @@ pplx::task<plist_t> AppleAPI::SendAuthenticationRequest(std::map<std::string, pl
 			{
 				return response.content_ready();
 			})
-		.then([=](http_response response)
+				.then([=](http_response response)
 			{
-				odslog("Received auth response status code: " << response.status_code());
+				auto status = response.status_code();
+				odslog("Received auth response status code: " << status);
+				if (status != web::http::status_codes::OK)
+				{
+					odslog("ERROR: Non-200 auth response.");
+					throw APIError(APIErrorCode::InvalidResponse);
+				}
 				return response.extract_vector();
 			})
-				.then([=](std::vector<unsigned char> compressedData)
-    {
-        std::vector<uint8_t> decompressedData;
+						.then([=](std::vector<unsigned char> compressedData)
+			{
+				std::vector<uint8_t> decompressedData;
 
-        if (compressedData.size() > 2 && compressedData[0] == '<' && compressedData[1] == '?')
-        {
-            // Unkomprimiertes XML
-            decompressedData = compressedData;
-        }
-        else if (compressedData.size() > 2 && compressedData[0] == 0x1F && compressedData[1] == 0x8B)
-        {
-            // gzip-komprimiert
-            if (!decompress((const uint8_t*)compressedData.data(), (size_t)compressedData.size(), decompressedData))
-            {
-                odslog("ERROR: Failed to decompress auth response.");
-                throw APIError(APIErrorCode::InvalidResponse);
-            }
-        }
-        else
-        {
-            // Unbekanntes Format – loggen, um zu sehen, was Apple wirklich schickt
-            std::stringstream hex;
-            for (size_t i = 0; i < compressedData.size() && i < 32; i++)
-            {
-                hex << std::hex << (int)compressedData[i] << " ";
-            }
-            odslog("ERROR: Unknown auth response format. First bytes: " << hex.str());
-            throw APIError(APIErrorCode::InvalidResponse);
-        }
+				if (compressedData.size() > 2 && compressedData[0] == '<')
+				{
+					// Unkomprimiertes XML
+					decompressedData = compressedData;
+				}
+				else if (compressedData.size() > 2 && compressedData[0] == 0x1F && compressedData[1] == 0x8B)
+				{
+					// gzip-komprimiert
+					if (!decompress((const uint8_t*)compressedData.data(), (size_t)compressedData.size(), decompressedData))
+					{
+						odslog("ERROR: Failed to decompress auth response.");
+						throw APIError(APIErrorCode::InvalidResponse);
+					}
+				}
+				else
+				{
+					// Unbekanntes Format – loggen
+					std::stringstream hex;
+					for (size_t i = 0; i < compressedData.size() && i < 32; i++)
+					{
+						hex << std::hex << (int)compressedData[i] << " ";
+					}
+					odslog("ERROR: Unknown auth response format. Size=" << compressedData.size() << " First bytes: " << hex.str());
+					throw APIError(APIErrorCode::InvalidResponse);
+				}
 
-        std::string decompressedXML = std::string(decompressedData.begin(), decompressedData.end());
+				// Optional: Binary plist abfangen (bplist00)
+				if (decompressedData.size() > 8 && memcmp(decompressedData.data(), "bplist00", 8) == 0)
+				{
+					plist_t plist = nullptr;
+					plist_from_bin((const char*)decompressedData.data(), (int)decompressedData.size(), &plist);
+					if (plist == nullptr)
+					{
+						odslog("ERROR: plist_from_bin failed.");
+						throw APIError(APIErrorCode::InvalidResponse);
+					}
+					return plist;
+				}
 
-        plist_t plist = nullptr;
-        plist_from_xml(decompressedXML.c_str(), (int)decompressedXML.size(), &plist);
+				std::string decompressedXML = std::string(decompressedData.begin(), decompressedData.end());
 
-        if (plist == nullptr)
-        {
-            odslog("ERROR: plist_from_xml failed. XML: " << decompressedXML.substr(0, 200));
-            throw APIError(APIErrorCode::InvalidResponse);
-        }
+				plist_t plist = nullptr;
+				plist_from_xml(decompressedXML.c_str(), (int)decompressedXML.size(), &plist);
 
-        return plist;
-    })
+				if (plist == nullptr)
+				{
+					odslog("ERROR: plist_from_xml failed. XML=" << decompressedXML.substr(0, 300));
+					throw APIError(APIErrorCode::InvalidResponse);
+				}
+
+				return plist;
+			})
 		.then([=](plist_t plist)
           {
 				auto dictionary = plist_dict_get_item(plist, "Response");

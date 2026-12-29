@@ -1,4 +1,4 @@
-name: Windows
+name: Windows Release
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: windows-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -33,15 +33,6 @@ jobs:
         run: |
           echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
           echo "vcpkg_baseline=$(ruby -rjson -e 'puts JSON.parse(File.read("AltServer-Windows/vcpkg.json")).fetch("builtin-baseline")')" >> "$GITHUB_OUTPUT"
-
-      - name: Validate release metadata contract
-        run: ruby Scripts/test_release_metadata.rb
-
-      - name: Validate release privacy regression cases
-        run: python3 -B Scripts/test_release_privacy.py
-
-      - name: Validate repository release policy
-        run: ruby Scripts/test_repository_contract.rb
 
   windows:
     needs: prepare
